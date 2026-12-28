@@ -1,0 +1,86 @@
+name: APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Creer le projet
+        run: |
+          mkdir -p app/src/main/java/com/msk/manette
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'com.msk.manette'
+            compileSdk 34
+            defaultConfig { applicationId 'com.msk.manette'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.VIBRATE"/>
+            <application android:label="MSK Manette" android:usesCleartextTraffic="true">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:screenOrientation="sensorLandscape"
+                  android:configChanges="orientation|screenSize|keyboardHidden"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/msk/manette/MainActivity.java <<'EOF'
+          package com.msk.manette;
+          import android.app.*;
+          import android.os.Bundle;
+          import android.view.WindowManager;
+          import android.webkit.*;
+          import android.widget.EditText;
+          public class MainActivity extends Activity {
+            WebView web;
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+              web = new WebView(this);
+              web.getSettings().setJavaScriptEnabled(true);
+              web.getSettings().setDomStorageEnabled(true);
+              web.setWebViewClient(new WebViewClient());
+              setContentView(web);
+              String u = getPreferences(0).getString("u", "");
+              if (u.isEmpty()) demander(); else web.loadUrl(u);
+            }
+            void demander() {
+              final EditText e = new EditText(this);
+              e.setSingleLine();
+              e.setText(getPreferences(0).getString("u", "http://192.168."));
+              new AlertDialog.Builder(this).setTitle("Adresse affichee sur le PC").setView(e)
+                .setPositiveButton("OK", (d, w) -> {
+                  String u = e.getText().toString().trim();
+                  if (!u.startsWith("http")) u = "http://" + u;
+                  getPreferences(0).edit().putString("u", u).apply();
+                  web.loadUrl(u);
+                }).show();
+            }
+            public void onBackPressed() { demander(); }
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msk-manette
+          path: app/build/outputs/apk/debug/app-debug.apk
